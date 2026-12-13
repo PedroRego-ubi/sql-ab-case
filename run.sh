@@ -37,7 +37,7 @@ echo "== 4/11 funnel =="
 echo "== 5/11 cohorts =="
 "$PYTHON" scripts/run_sql.py sql/02_cohorts.sql --db "$DB" > /dev/null
 
-echo "== 6/11 repeat drivers + Phase 3 baseline =="
+echo "== 6/11 repeat drivers + order value / freight baseline =="
 "$PYTHON" scripts/run_sql.py sql/02b_repeat_drivers.sql --db "$DB" > /dev/null
 
 echo "== 7/11 figure =="
