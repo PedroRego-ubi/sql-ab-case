@@ -228,7 +228,8 @@ ORDER BY purchase_month;
 -- late May 2018) but volume recovers; from 2018-08-23 on it never again reaches 60%
 -- of the trailing mean, i.e. order capture is incomplete from that day. The data
 -- cutoff used for cohort censoring (sql/02_cohorts.sql, view data_cutoff) is the
--- last day with volume >= 60% of its trailing 28-day mean.
+-- day before the first day (from 2018-06-01) that starts 7 consecutive days below
+-- 60% of the trailing 28-day mean: 2018-08-22.
 -- @query: daily_volume_tail
 WITH daily AS (
     SELECT order_purchase_timestamp::DATE AS purchase_date, COUNT(*) AS n_orders
