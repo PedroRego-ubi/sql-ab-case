@@ -1,8 +1,9 @@
 # sql-ab-case -- funnel, cohort and repeat-purchase analytics on the Olist marketplace
 
 A product-analytics case study in SQL (DuckDB) on ~100k real e-commerce orders.
-**Phase 2 of 4:** data-quality audit, post-purchase funnel with on-time delivery, review
-outcomes, customer cohorts and the drivers of repeat purchase.
+**Phase 3 of 4:** data-quality audit, post-purchase funnel with on-time delivery, review
+outcomes, customer cohorts, the drivers of repeat purchase, and a pre-registered A/B test design
+validated with A/A tests on real data and a clearly labelled simulation.
 
 > Every number in this README is produced by a versioned SQL file and saved verbatim in
 > [`results/`](results/). Each number links to the query (`file -> @query name`) that produced it.
@@ -13,6 +14,7 @@ outcomes, customer cohorts and the drivers of repeat purchase.
    customer states and product categories lose disproportionately more?** (Phase 1, revised)
 2. **Do customers come back, and what about their first purchase is associated with coming
    back?** (Phase 2)
+3. **Would a longer delivery promise reduce bad reviews, and how would we know?** (Phase 3)
 
 Every order that is not delivered, or delivered late, is a refund, a support ticket and a
 customer less likely to return. Knowing *which step* fails and *where* tells you which team
@@ -45,6 +47,9 @@ Full schema, keys and relationships: [`data/dictionary.md`](data/dictionary.md).
 6. **Repeat-purchase drivers are correlations, not causes** (section 7). Customers self-select
    into regions, categories and baskets; nothing here is randomised. That is why Phase 3 is an
    A/B test.
+7. **No experiment was actually run.** Phase 3 validates a design and its pipeline on historical
+   data (A/A, real) and measures power with an injected effect (**SIMULATED**, section 8). No
+   effect of the intervention is measured anywhere in this repository.
 
 ## 4. Metric definitions
 
@@ -240,10 +245,15 @@ missing-value levels excluded; `factor_spread`):
 - Endpoint contrasts of the two ordered factors (`pairwise_contrasts`): review 5 vs 1 =
   1.45% vs 1.05% (z = 2.91); on time vs late = 1.33% vs 1.02% (z = 1.99, borderline).
 - **Freight share shows no association with repeat purchase** (1.28%-1.37% across quartiles).
-  That does not mean free shipping would not work -- an observational null can hide effects that
-  cancel out through confounders -- but it is the reason to test it, not assume it.
+  An observational null does not prove that free shipping would have no effect (confounders can
+  cancel out), but it gives **no evidence to prioritise a free-shipping test**, and the dataset
+  cannot measure the conversion effect such a test would mainly target. Phase 3 therefore tests a
+  delivery-promise buffer instead, aimed at the funnel's largest leak (section 8).
 
-### 7.1 Baseline numbers for the Phase 3 free-shipping test
+### 7.1 Order value and freight baseline (context)
+
+Prepared in Phase 2 for a free-shipping test that was dropped in Phase 3 (see above); kept as
+descriptive context.
 
 Source: `sql/02b_repeat_drivers.sql -> baseline_order_value_and_freight, baseline_freight_above_20pct, baseline_repeat_90`.
 Order value = items + freight (BRL); freight share = freight / order value. 97,891 valid orders
@@ -259,7 +269,114 @@ with items, 2017-01..2018-08:
 - **90-day repeat rate: 1.31%** (992 / 75,711), per-customer SD **0.1137** (= sqrt(p(1-p))),
   standard error 0.0004, 95% CI [1.23%, 1.39%].
 
-## 8. Data quality
+## 8. A/B test: delivery-promise buffer (Phase 3)
+
+> **Read this first.** The data is historical: **no customer ever saw a different promise**, so
+> nothing here measures the real effect of the intervention. Phase 3 delivers (1) a
+> **pre-registered design**, (2) the analysis pipeline **validated with A/A tests on the real data**,
+> and (3) a **simulation with an injected effect**. Every effect from (3) is labelled
+> **SIMULATED**.
+
+**Pre-registration:** [`docs/ab_test_plan.md`](docs/ab_test_plan.md), committed on its own in
+[`9a16e6f`](https://github.com/PedroRego-ubi/sql-ab-case/commit/9a16e6f1962eb114af512b40ffc7b3fb9f784621)
+before any analysis code existed. To verify the order:
+`git log --reverse --format="%h %ci %s" -- docs/ab_test_plan.md sql/03_ab_test.sql scripts/aa_simulation.py scripts/power_simulation.py`.
+
+**Why this intervention.** Lateness is the largest leak in the funnel (6,531 orders, 5.1), and 1-3
+days late already costs a full review star (5.4). Treatment customers would see a promise of
+`estimated_delivery_date + B` days, with logistics unchanged. Free shipping was dropped (section 7).
+
+### 8.1 Design
+
+Source: [`sql/03a_design_inputs.sql`](sql/03a_design_inputs.sql) -> [`results/03a_design_inputs.md`](results/03a_design_inputs.md); full rationale in the plan.
+
+- **Primary metric:** share of 1-2 reviews among delivered orders (latest review). Baseline
+  **12.80%** (12,228 / 95,561), per-order SD 0.3341 (`primary_metric_baseline`). Secondary:
+  average score (4.1563) and on-time share (93.21%). Exploratory: 90-day repeat purchase.
+- **B = 7 days.** It is the smallest buffer whose test fits in 12 weeks of enrolment
+  (`sample_size_by_buffer`). B = 6 needs 16 weeks, and B <= 4 needs a year or more. It recovers
+  56.20% of late orders and costs a median promise of 31 instead of 24 days (+29.17%,
+  `promise_cost_by_buffer`).
+- **Expected effect (upper bound):** 12.80% -> 11.28%, **-1.51 pp** (`counterfactual_by_buffer`),
+  assuming orders 1-7 days late get the 1-2 share of on-time orders (9.25%).
+- **MDE 1.51 pp, alpha 0.05 two-sided, power 80%: 7,448 delivered reviewed orders per group**,
+  after a 1.0247 clustering design effect (`design_effect`). Duration: **10 weeks of enrolment +
+  5 weeks of follow-up** (`weekly_volume_summary`, `purchase_to_review_days`).
+- **If the true effect is half the upper bound, power is only 28.17%**
+  (`power_if_effect_is_smaller`).
+- Randomisation by `customer_unique_id` with a fixed-salt md5 hash, 50/50. SRM is checked with
+  chi-square and the test is invalid if p < 0.001. Primary test: two-proportion z-test with a
+  95% CI of the difference.
+- 90-day repeat is hopelessly underpowered: the expected effect would need 12,739,587 customers
+  per group, and even a 10% lift would need 124,067 (`repeat90_sample_size`).
+- **Guardrails:** cancellation (0.59%; only a +0.33 pp increase is detectable,
+  `cancellation_guardrail_mde_by_buffer`). **Conversion is not measurable in this dataset.** In a
+  live test it would be mandatory and could veto the launch.
+
+### 8.2 A/A test on the real data (REAL, no treatment)
+
+Source: [`sql/03_ab_test.sql`](sql/03_ab_test.sql) -> [`results/03_ab_test.md`](results/03_ab_test.md),
+registered salt, 2017-01..2018-08 orders.
+
+- **No SRM:** 47,922 vs 47,852 customers (p = 0.8211, `srm_check`).
+- **Primary:** 12.66% control vs 12.93% "treatment", difference **+0.27 pp [-0.16, +0.69],
+  p = 0.2156** -- not significant, as it should be (`ab_test_results`). The cluster-robust SE is
+  1.0123x the naive one (`primary_cluster_robust_se`).
+- No secondary, guardrail or exploratory metric is significant (all p >= 0.0786).
+
+### 8.3 A/A at scale: 1,000 re-randomisations (REAL data, no treatment)
+
+Source: [`scripts/aa_simulation.py`](scripts/aa_simulation.py) -> [`results/03b_aa_simulation.md`](results/03b_aa_simulation.md).
+The registered salt is cross-checked against the SQL output, and Python and SQL assign every one
+of 20,000 test customers identically.
+
+![A/A p-value histogram](results/figures/aa_pvalue_histogram.png)
+
+- **False-positive rate 5.80%** (58 / 1,000; 95% CI 4.51%-7.42%, which contains the nominal 5%).
+- **p-values are uniform** (chi-square 12.76 on 19 df, p = 0.8511), and there were **0 SRM alarms**
+  at p < 0.001.
+- The spread of A/A differences (SD 0.002213) is 2.4% larger than the SE the test reports
+  (0.002161), consistent with the 1.0247 design effect the plan already budgets for.
+
+### 8.4 SIMULATED power analysis (effect injected by the script)
+
+Source: [`scripts/power_simulation.py`](scripts/power_simulation.py) -> [`results/03c_power_simulation.md`](results/03c_power_simulation.md).
+The **SIMULATED** effect model: in treatment, orders 1-7 days late become on time and their score
+is re-drawn from the real on-time score distribution. There are 1,000 experiments of 7,448 orders
+per group, with seed 20261213.
+
+![SIMULATED estimates](results/figures/power_simulation_estimates.png)
+
+| SIMULATED scenario | Injected effect | Empirical power [95% CI] | Planned power | Bias (MC SE) | 95% CI coverage |
+|---|---:|---|---:|---|---:|
+| Full effect | -1.51 pp | **80.90%** [78.35, 83.22] | 80.00% | +0.015 pp (0.017) | 95.50% |
+| Half effect | -0.76 pp | 26.70% [24.05, 29.53] | 28.17% | +0.019 pp (0.017) | 95.60% |
+
+- **Empirical and planned power agree.** Both planned values lie inside the Monte Carlo
+  intervals, the bias is about one Monte Carlo SE (noise), and coverage is nominal. The test is
+  slightly conservative: the SE it reports (0.005329) is a little larger than the real spread of
+  the estimates (0.005241).
+- That agreement is **conditional on the effect model**. The simulation injects exactly the
+  upper-bound mechanism used to size the test, so it validates the arithmetic and the pipeline,
+  not the size of the real effect.
+
+### 8.5 Recommended decision and limitations
+
+- **Decision: do not launch from this data, and do not run the test as designed without
+  instrumenting conversion.** The pipeline is validated: the A/A is clean, the false-positive rate
+  is about 5%, and power, bias and coverage behave as planned. But the decision rule
+  (`docs/ab_test_plan.md`, section 7) requires a conversion guardrail that this dataset cannot
+  provide, and a 29% longer promise is exactly the kind of change that can lose more checkouts
+  than it saves in reviews.
+- **The design only has power if the effect is close to its upper bound** (28.17% power at half).
+  Before a live test, a buffer applied only where lateness is concentrated (RJ and the Northeast,
+  section 5.2) could raise the share of treated orders that are affected. That would need its own
+  pre-registered design.
+- Other limitations: the primary metric is conditional on delivery and on the customer
+  reviewing, and lateness is seasonal (81.04% on time for 2018-03 purchases), so results depend on
+  when the test runs.
+
+## 9. Data quality
 
 All checks: [`sql/00_data_quality.sql`](sql/00_data_quality.sql) -> [`results/00_data_quality.md`](results/00_data_quality.md).
 Primary keys and foreign keys are hard asserts (all pass); each SQL file also asserts its own
@@ -279,23 +396,25 @@ grain (one row per order / per customer). Everything else is reported, not fixed
 | Orders without items | 775 orders | `(no items)` bucket |
 | Products without category / untranslated categories | 610 products / 2 categories | `(uncategorized)` / Portuguese name |
 
-## 9. How to reproduce
+## 10. How to reproduce
 
 Requires Python 3.10+ and a bash shell (Git Bash on Windows). No Kaggle credentials were needed
 with Kaggle CLI 2.2.5; if your CLI asks for them, run `kaggle auth login`.
 
 ```bash
 pip install -r requirements.txt
-./run.sh               # download (if needed) -> load -> checks -> funnel -> cohorts -> drivers -> figure
+./run.sh               # download (if needed) -> load -> checks -> funnel -> cohorts -> drivers
+                       # -> figure -> A/B design -> A/A -> A/A x 1,000 -> SIMULATED power (~3 min)
 ./run.sh --redownload  # same, but deletes data/raw/ and downloads again
 ```
 
 `run.sh` rebuilds `olist.duckdb` from scratch and rewrites `results/`; a failed assert stops it.
 SQL files are executed by [`scripts/run_sql.py`](scripts/run_sql.py), a thin runner with no
-analysis logic. The order matters: `02_cohorts.sql` and `02b_repeat_drivers.sql` reuse views and
-macros created by the earlier files.
+analysis logic. The order matters: later SQL files and the simulation scripts reuse views and
+macros created by earlier files. The simulations use fixed salts and a fixed seed, so every output,
+figures included, is identical on every run.
 
-## 10. Repository layout
+## 11. Repository layout
 
 ```
 run.sh                              one-command pipeline
@@ -304,20 +423,26 @@ scripts/download_data.sh            Kaggle download into data/raw/ (git-ignored)
 scripts/load_data.py                CSV -> DuckDB with explicit types
 scripts/run_sql.py                  executes @setup / @query / @assert blocks, writes results/
 scripts/plot_repeat_by_experience.py  figure from a named query in 02b
+scripts/ab_stats.py                 shared A/B statistics (hash assignment, z-test, SRM)
+scripts/aa_simulation.py            A/A over 1,000 salts on real data
+scripts/power_simulation.py         SIMULATED power analysis (injected effect)
+docs/ab_test_plan.md                pre-registered experiment plan (commit 9a16e6f)
 sql/00_data_quality.sql             data-quality checks
 sql/01_funnel.sql                   post-purchase funnel + review outcomes
 sql/02_cohorts.sql                  cohorts, retention, retention matrix
-sql/02b_repeat_drivers.sql          repeat-purchase drivers + Phase 3 baseline
+sql/02b_repeat_drivers.sql          repeat-purchase drivers + order value / freight baseline
+sql/03a_design_inputs.sql           A/B design inputs: baseline, counterfactual, sample size
+sql/03_ab_test.sql                  A/B analysis pipeline (run here as an A/A test)
 results/                            auto-generated outputs of every SQL file, figures/
 data/dictionary.md                  tables, keys, relationships, derived views
 notebooks/                          (later phases)
 dashboard.md                        placeholder (Phase 4)
 ```
 
-## 11. Roadmap
+## 12. Roadmap
 
 - ~~Phase 1 -- data quality and post-purchase funnel~~ (done)
 - ~~Phase 2 -- cohorts, retention and repeat-purchase drivers~~ (done)
-- **Phase 3 -- A/B test:** free-shipping experiment designed from the baseline in 7.1
-  (hypothesis, primary metric, power/sample size, randomisation checks, result and decision).
+- ~~Phase 3 -- A/B test: pre-registered delivery-promise buffer design, A/A validation,
+  SIMULATED power analysis~~ (done)
 - **Phase 4 -- Dashboard:** funnel, cohort and experiment metrics, linked from [`dashboard.md`](dashboard.md).
