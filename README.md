@@ -62,7 +62,7 @@ cd sql-ab-case
 python -m venv .venv
 source .venv/bin/activate          # Git Bash on Windows: source .venv/Scripts/activate
 pip install -r requirements.txt
-./run.sh                           # ~2 min after the download; ./run.sh --redownload to fetch again
+./run.sh                           # ~2 min, download included; ./run.sh --redownload to fetch again
 ```
 
 `run.sh` downloads the data, rebuilds `olist.duckdb` from scratch, runs every SQL file and
