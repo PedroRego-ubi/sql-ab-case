@@ -25,8 +25,8 @@
 --
 -- PURCHASE DAY / REPEAT PURCHASE
 --   Valid orders are collapsed to one row per (customer, purchase date). Several
---   orders on the same calendar day are ONE purchase (Olist splits multi-seller
---   baskets into separate orders). A repeat purchase is a valid order on a
+--   orders on the same calendar day are ONE purchase (a same-day burst of orders
+--   is one shopping decision, not a customer coming back). A repeat purchase is a valid order on a
 --   DIFFERENT calendar day after the first purchase date. Query
 --   `same_day_rule_impact` reports how many customers this rule affects.
 --
