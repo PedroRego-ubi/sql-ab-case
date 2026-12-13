@@ -17,12 +17,16 @@ pre-registration, reproducible pipeline.
    data cutoff, and only **1.31%** buy again within 90 days. This suggests an acquisition
    business, not a loyalty one.
    ([`purchase_days_per_customer`](results/02_cohorts.md#purchase_days_per_customer), [`retention_summary`](results/02_cohorts.md#retention_summary))
-3. **A/B test of a 7-day buffer on the promised delivery date: pipeline validated,
-   recommendation = do NOT launch.** The A/A test on real data has a **5.80%** false-positive
-   rate over 1,000 re-randomisations. The **SIMULATED** power is 80.9%, against 80% planned.
-   But the conversion guardrail cannot be measured, and the test only has power if the effect
-   is near its upper bound.
+3. **A uniform 7-day buffer on the promised date would add 7 days to every promise (+29% on
+   the median) to fix a tail of late orders concentrated in RJ and the Northeast -- and the
+   median promise is already 2.4x the median delivery. Recommendation: do not launch; test a
+   targeted buffer instead.**
+   ([`promise_cost_by_buffer`](results/03a_design_inputs.md#promise_cost_by_buffer), [`promised_lead_time`](results/03a_design_inputs.md#promised_lead_time), [`funnel_by_state`](results/01_funnel.md#funnel_by_state))
+   The pipeline is validated: the A/A test has **5.80%** false positives over 1,000
+   re-randomisations, and the **SIMULATED** power is 80.9% against 80% planned.
    ([`03b_aa_simulation`](results/03b_aa_simulation.md), [`03c_power_simulation`](results/03c_power_simulation.md))
+
+![Share of 1-2 star reviews by delivery delay](results/figures/dashboard_bad_reviews_by_delay.png)
 
 **One-page dashboard:** [`dashboard.md`](dashboard.md). **Every method, table and caveat:**
 [`docs/methods.md`](docs/methods.md).
@@ -133,7 +137,10 @@ simulation. It does not measure a real effect.
     is 95.5%.
   - At half the effect, power is 26.7% against 28.17% planned.
 
-![A/A p-value histogram](results/figures/aa_pvalue_histogram.png)
+![On-time delivery by customer state](results/figures/dashboard_on_time_by_state.png)
+
+Where a targeted buffer would apply: RJ and 8 of the 9 Northeast states are below the total.
+The A/A p-value histogram is in [methods section 6.3](docs/methods.md#63-aa-at-scale-1000-re-randomisations-real-data-no-treatment).
 
 SQL and scripts: [`sql/03a_design_inputs.sql`](sql/03a_design_inputs.sql),
 [`sql/03_ab_test.sql`](sql/03_ab_test.sql), [`scripts/aa_simulation.py`](scripts/aa_simulation.py),
