@@ -172,6 +172,8 @@ def main() -> int:
             "injected_effect": float(injected),
             "mean_estimate": float(diff.mean()),
             "bias": float(diff.mean() - injected),
+            # Monte Carlo standard error of the mean estimate: |bias| below ~2x this is noise
+            "mc_se_of_mean": float(diff.std(ddof=1) / math.sqrt(k)),
             "relative_bias": float((diff.mean() - injected) / injected),
             "empirical_power": power_hits / k,
             "power_ci": f"{pw_lo:.4f} - {pw_hi:.4f}",
