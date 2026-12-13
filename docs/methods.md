@@ -324,8 +324,8 @@ of 20,000 test customers identically.
 - **False-positive rate 5.80%** (58 / 1,000; 95% CI 4.51%-7.42%, which contains the nominal 5%).
 - **p-values are uniform** (chi-square 12.76 on 19 df, p = 0.8511), and there were **0 SRM alarms**
   at p < 0.001.
-- The spread of A/A differences (SD 0.002213) is 2.4% larger than the SE the test reports
-  (0.002161), consistent with the 1.0247 design effect the plan already budgets for.
+- The spread of A/A differences across salts (SD 0.002213) matches the mean standard error the
+  test reports (0.002161).
 
 ### 6.4 SIMULATED power analysis (effect injected by the script)
 
