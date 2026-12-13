@@ -32,6 +32,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ab_stats import chi2_sf_wilson_hilferty, srm_p, two_prop_test, wilson  # noqa: E402
 from run_sql import parse_blocks, to_markdown  # noqa: E402
 
 REGISTERED_SALT = "sql-ab-case/phase3/delivery-buffer/v1"
@@ -73,41 +74,6 @@ FROM salts s CROSS JOIN aa_customers c
 GROUP BY 1, 2
 ORDER BY 1, 2
 """
-
-
-def norm_sf2(z: float) -> float:
-    """Two-sided p-value of a standard normal statistic."""
-    return math.erfc(abs(z) / math.sqrt(2))
-
-
-def two_prop_test(x_c, n_c, x_t, n_t):
-    """Pre-registered primary test: diff = t - c, pooled-SE z, unpooled-SE 95% CI."""
-    p_c, p_t = x_c / n_c, x_t / n_t
-    pooled = (x_c + x_t) / (n_c + n_t)
-    se_pooled = math.sqrt(pooled * (1 - pooled) * (1 / n_c + 1 / n_t))
-    se_unpooled = math.sqrt(p_c * (1 - p_c) / n_c + p_t * (1 - p_t) / n_t)
-    diff = p_t - p_c
-    z = diff / se_pooled
-    return diff, z, norm_sf2(z), diff - 1.959964 * se_unpooled, diff + 1.959964 * se_unpooled
-
-
-def srm_p(n_c, n_t):
-    expected = (n_c + n_t) / 2
-    chi2 = (n_c - expected) ** 2 / expected + (n_t - expected) ** 2 / expected
-    return chi2, norm_sf2(math.sqrt(chi2))  # 1 df: P(chi2 > c) = 2 * (1 - Phi(sqrt(c)))
-
-
-def chi2_sf_wilson_hilferty(stat: float, df: int) -> float:
-    """Upper tail of chi-square via the Wilson-Hilferty normal approximation."""
-    z = ((stat / df) ** (1 / 3) - (1 - 2 / (9 * df))) / math.sqrt(2 / (9 * df))
-    return 0.5 * math.erfc(z / math.sqrt(2))
-
-
-def wilson(x, n, z=1.959964):
-    p = x / n
-    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
-    return centre - half, centre + half
 
 
 def run_named_query(con, sql_file: Path, name: str):
