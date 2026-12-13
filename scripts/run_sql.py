@@ -95,7 +95,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     out_file = args.out / f"{args.sql_file.stem}.md"
     out_file.write_text("\n".join(report), encoding="utf-8", newline="\n")
-    print(f"\n[run_sql] wrote {out_file}")
+    print(f"\n[run_sql] wrote {out_file.as_posix()}")
 
     if failed:
         print(f"[run_sql] FAILED assertions: {', '.join(failed)}", file=sys.stderr)
