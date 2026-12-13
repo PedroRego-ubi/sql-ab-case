@@ -143,10 +143,15 @@ aggregating first would multiply rows.
 | `geolocation_lat`, `geolocation_lng` | DOUBLE | Coordinates. |
 | `geolocation_city`, `geolocation_state` | VARCHAR | City and state. |
 
-## Derived objects (created by `sql/01_funnel.sql`)
+## Derived objects (created by the SQL files, in run order)
 
-| Object | Grain | Purpose |
-|---|---|---|
-| view `funnel_orders` | one row per order (all 99,441) | Strict stage flags, primary category, customer state, `in_window` flag. |
-| view `funnel_segment_summary` | one row per segment | Counts, step and cumulative conversion, Wilson 95% CI, for `total`, `total_with_items`, `customer_state`, `category` (analysis window only). |
-| macros `wilson_low`, `wilson_high` | -- | 95% Wilson score interval for a proportion. |
+| Object | Created in | Grain | Purpose |
+|---|---|---|---|
+| macros `wilson_low`, `wilson_high` | `sql/01_funnel.sql` | -- | 95% Wilson score interval for a proportion. |
+| view `funnel_orders` | `sql/01_funnel.sql` | one row per order (all 99,441) | Strict stage flags (placed -> approved -> shipped -> delivered -> on time), `delivery_outcome`, `days_late`, latest `review_score`, primary category, customer state, `in_window`. |
+| view `funnel_segment_summary` | `sql/01_funnel.sql` | one row per segment | Counts, step and cumulative conversion and Wilson CIs for `total`, `total_with_items`, `customer_state`, `category` (funnel window only). |
+| view `data_cutoff` | `sql/02_cohorts.sql` | one row | `cutoff_date` (2018-08-22): last day before order capture collapses. |
+| view `customer_purchase_days` | `sql/02_cohorts.sql` | one row per (`customer_unique_id`, purchase date), valid orders, all data | Purchase-day number, first purchase date, previous purchase date (window functions). |
+| view `customer_cohort` | `sql/02_cohorts.sql` | one row per `customer_unique_id` with a valid order | Cohort month, first order, second purchase, 30/60/90-day eligibility and repeat flags. |
+| view `first_purchase_experience` | `sql/02b_repeat_drivers.sql` | one row per 90-day-eligible customer | Attributes of the first order (delivery outcome, review, state, category, freight share quartile) and `repeat_90`. |
+| view `repeat90_by_factor` | `sql/02b_repeat_drivers.sql` | one row per (factor, level) | 90-day repeat rate with Wilson CI and ratio to the overall rate. |
