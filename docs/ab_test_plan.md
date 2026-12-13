@@ -176,4 +176,11 @@ smaller, the planned test has little power to detect it (`power_if_effect_is_sma
 
 ## 10. Deviations from this plan
 
-None at registration.
+None at registration. Logged afterwards (the text above is unchanged since commit 9a16e6f):
+
+- **Addition (not a change):** `scripts/power_simulation.py` also simulates a *half* effect (each
+  affected order re-drawn with probability 0.5), to check the power curve of section 5. The
+  pre-registered full-effect scenario is reported first and is unchanged.
+- **Implementation detail:** the A/A over 1,000 salts uses the fixed salt list
+  `aa-validation/salt-0000` .. `salt-0999`, so no random seed is involved. The power simulation
+  uses seed 20261213 and per-run salts `power-sim/run-NNNN`.
