@@ -224,6 +224,42 @@ FROM orders_month
 GROUP BY purchase_month
 ORDER BY purchase_month;
 
+-- Daily order volume vs. its trailing 28-day mean. Isolated dips happen (Christmas,
+-- late May 2018) but volume recovers; from 2018-08-23 on it never again reaches 60%
+-- of the trailing mean, i.e. order capture is incomplete from that day. The data
+-- cutoff used for cohort censoring (sql/02_cohorts.sql, view data_cutoff) is the
+-- last day with volume >= 60% of its trailing 28-day mean.
+-- @query: daily_volume_tail
+WITH daily AS (
+    SELECT order_purchase_timestamp::DATE AS purchase_date, COUNT(*) AS n_orders
+    FROM orders
+    GROUP BY 1
+),
+calendar AS (
+    SELECT UNNEST(GENERATE_SERIES(DATE '2017-01-01', DATE '2018-09-10', INTERVAL 1 DAY))::DATE AS purchase_date
+),
+filled AS (
+    SELECT c.purchase_date, COALESCE(d.n_orders, 0) AS n_orders
+    FROM calendar c LEFT JOIN daily d USING (purchase_date)
+),
+with_trailing AS (
+    SELECT
+        purchase_date,
+        n_orders,
+        AVG(n_orders) OVER (ORDER BY purchase_date
+                            ROWS BETWEEN 28 PRECEDING AND 1 PRECEDING) AS trailing_28d_mean
+    FROM filled
+)
+SELECT
+    purchase_date,
+    DAYNAME(purchase_date)                        AS weekday,
+    n_orders,
+    ROUND(trailing_28d_mean, 1)                   AS trailing_28d_mean,
+    ROUND(n_orders / trailing_28d_mean, 2)        AS ratio_to_trailing_mean
+FROM with_trailing
+WHERE purchase_date BETWEEN DATE '2018-08-13' AND DATE '2018-09-10'
+ORDER BY purchase_date;
+
 -- Calendar months with no orders at all inside the observed range.
 -- @query: months_without_orders
 WITH bounds AS (
