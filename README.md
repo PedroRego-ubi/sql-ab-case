@@ -3,6 +3,10 @@
 Product-analytics case study in SQL (DuckDB) on ~100k real orders from the Olist marketplace
 (Brazil, 2016-2018): post-purchase funnel, customer cohorts, and a pre-registered A/B test.
 
+**Techniques:** SQL CTEs, window functions, censored cohort retention, confidence intervals,
+power analysis, sample-ratio-mismatch check, A/A testing, Monte Carlo simulation,
+pre-registration, reproducible pipeline.
+
 ## TL;DR
 
 1. **Late delivery is the biggest leak in the funnel.** Only **90.48%** of orders arrive on time,
@@ -10,8 +14,8 @@ Product-analytics case study in SQL (DuckDB) on ~100k real orders from the Olist
    costs about one review star: **4.29 -> 3.29**.
    ([`funnel_total`](results/01_funnel.md#funnel_total), [`review_by_days_late`](results/01_funnel.md#review_by_days_late))
 2. **Customers almost never come back.** **97.84%** of customers bought only once up to the
-   data cutoff, and only **1.31%** buy again within 90 days. This is an acquisition business,
-   not a loyalty one.
+   data cutoff, and only **1.31%** buy again within 90 days. This suggests an acquisition
+   business, not a loyalty one.
    ([`purchase_days_per_customer`](results/02_cohorts.md#purchase_days_per_customer), [`retention_summary`](results/02_cohorts.md#retention_summary))
 3. **A/B test of a 7-day buffer on the promised delivery date: pipeline validated,
    recommendation = do NOT launch.** The A/A test on real data has a **5.80%** false-positive
