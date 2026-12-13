@@ -264,7 +264,9 @@ ORDER BY best_rate - worst_rate DESC;
 
 
 -- -----------------------------------------------------------------------------
--- PHASE 3 BASELINE -- numbers for designing the free-shipping experiment
+-- ORDER VALUE / FREIGHT BASELINE -- prepared in Phase 2 for a free-shipping test.
+-- That test was DROPPED in Phase 3 (freight share shows no association with repeat
+-- purchase, and conversion is not observable); kept as descriptive context.
 -- -----------------------------------------------------------------------------
 -- Order value = SUM(price) + SUM(freight_value) of the order's items (BRL).
 -- freight_share = freight / order value (as above). Two populations:
