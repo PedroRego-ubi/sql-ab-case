@@ -121,8 +121,8 @@ simulation. It does not measure a real effect.
   - B = 7 days. Primary metric: share of 1-2 reviews, baseline 12.80%.
   - MDE 1.51 pp, alpha 0.05, power 80%.
   - **7,448 orders per group**; 10 weeks of enrolment plus 5 weeks of follow-up.
-- **A/A test on real data:** no sample-ratio mismatch (p = 0.8211); primary difference
-  +0.27 pp, p = 0.2156. Over 1,000 re-randomisations the false-positive rate is 5.80%
+- **A/A test on real data:** no sample-ratio mismatch (p = 0.82); primary difference
+  +0.27 pp, p = 0.22. Over 1,000 re-randomisations the false-positive rate is 5.80%
   (95% CI 4.51%-7.42%) and the p-values are uniform.
 - **SIMULATED power analysis** (effect injected into real data):
   - Power is 80.9% against 80% planned. Bias is within Monte Carlo noise, and 95% CI coverage
@@ -148,7 +148,7 @@ SQL and scripts: [`sql/03a_design_inputs.sql`](sql/03a_design_inputs.sql),
   exposed visitor) as a guardrail with veto power.
 - **B = 7 was chosen because the test is feasible with it, not because it is the best for the
   business.** It is the smallest buffer whose test fits in 12 weeks of enrolment. Smaller
-  buffers would need a year or more. It lengthens the median promise from 24 to 31 days (+29.17%,
+  buffers would need a year or more. It lengthens the median promise from 24 to 31 days (+29%,
   [`promise_cost_by_buffer`](results/03a_design_inputs.md#promise_cost_by_buffer)).
 - **The promise is not short, but the tail of delays is long.** The median promise (24 days) is
   already **2.4x** the median delivery time (10 days)
