@@ -102,7 +102,7 @@ Source: [`sql/01_funnel.sql`](../sql/01_funnel.sql) -> `funnel_total`, `lost_ord
 | **Delivered on time** | **89,658** | **93.21%** | **90.48%** | **6,531** |
 
 - **Lateness is the biggest leak in the funnel:** 6,531 delivered orders arrived after the
-  promised date -- 4x the seller hand-off loss (1,595) and 5.6x the last-mile loss (1,173).
+  promised date -- more than the seller hand-off loss (1,595) and the last-mile loss (1,173) combined.
 - Lateness is seasonal: the on-time share of delivered orders fell to 87.60% for 2017-11
   purchases and 81.04% for 2018-03, against 96.97%-97.21% in 2017-05..08 (`on_time_by_month`).
 - The seller hand-off loss is mostly `unavailable` (602), `canceled` (394), `processing` (299) and
@@ -145,6 +145,11 @@ any category.
 ### 3.4 Reviews as an outcome of delivery
 
 Source: `sql/01_funnel.sql` -> `review_by_delivery_outcome`, `review_by_days_late`.
+
+Counts here use the raw delivery outcome (section 2.1), not the strict funnel, so they differ
+slightly from 3.1: 89,672 on time and 6,532 late here, against 89,658 and 6,531 in the strict
+funnel. The difference comes from orders with a delivery date but a missing earlier event
+(`funnel_total -> n_with_event_non_strict`).
 
 | Delivery outcome | Orders | Reviewed | Avg. score [95% CI] | % scores 1-2 [95% CI] |
 |---|---:|---:|---|---|
@@ -374,8 +379,8 @@ grain (one row per order / per customer). Everything else is reported, not fixed
 | Carrier date before approval / before purchase | 1,359 / 166 orders | Kept; ordering not enforced |
 | Review answered before delivery; reviews on undelivered orders | 4,769 / 2,843 orders | Review removed from the funnel |
 | `delivered` status with no delivery date / without approval | 8 / 14 orders | Strict rule stops them at the first missing event |
-| Orders with > 1 review (scores disagree in 202) | 547 orders | Latest review used for scores |
+| Orders with > 1 review (scores disagree in 200 + 2, `multi_review_orders_score_disagreement`) | 547 orders | Latest review used for scores |
 | Customers with several orders on one day only | 823 customers | One purchase (same-day rule) |
 | `customer_id` is per order | 99,441 ids vs 96,096 people | Cohorts use `customer_unique_id` |
-| Orders without items | 775 orders | `(no items)` bucket |
+| Orders without items (sum of `orders_missing_child_rows`) | 775 orders | `(no items)` bucket |
 | Products without category / untranslated categories | 610 products / 2 categories | `(uncategorized)` / Portuguese name |

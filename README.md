@@ -6,7 +6,7 @@ Product-analytics case study in SQL (DuckDB) on ~100k real orders from the Olist
 ## TL;DR
 
 1. **Late delivery is the biggest leak in the funnel.** Only **90.48%** of orders arrive on time,
-   and the 6,531 late orders are 4x the next-largest loss. Being just 1-3 days late already
+   and the 6,531 late orders outnumber all other losses combined. Being just 1-3 days late already
    costs about one review star: **4.29 -> 3.29**.
    ([`funnel_total`](results/01_funnel.md#funnel_total), [`review_by_days_late`](results/01_funnel.md#review_by_days_late))
 2. **Customers almost never come back.** **97.84%** of customers bought only once up to the
