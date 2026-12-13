@@ -1,0 +1,21 @@
+# Raw data is downloaded from Kaggle by run.sh -- never commit it
+data/raw/
+*.zip
+*.csv
+*.parquet
+
+# Local DuckDB database (rebuilt from scratch by run.sh)
+*.duckdb
+*.duckdb.wal
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
