@@ -293,7 +293,7 @@ SELECT
          WHEN delivered_ci95_low  > total_cum_delivered THEN 'above total'
          ELSE 'not distinguishable' END           AS cum_delivered_vs_total
 FROM s CROSS JOIN total
-ORDER BY n_placed DESC;
+ORDER BY n_placed DESC, customer_state;
 
 
 -- -----------------------------------------------------------------------------
@@ -371,7 +371,7 @@ SELECT
     ROUND(SUM(n_placed) / SUM(SUM(n_placed)) OVER (), 4) AS share_of_window_orders
 FROM s
 GROUP BY 1
-ORDER BY n_placed DESC;
+ORDER BY n_placed DESC, bucket;
 
 
 -- -----------------------------------------------------------------------------
@@ -399,7 +399,7 @@ SELECT
     ROUND(COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY stopped_after), 4) AS share_within_step
 FROM stopped
 GROUP BY 1, 2
-ORDER BY stopped_after, n_orders DESC;
+ORDER BY stopped_after, n_orders DESC, order_status;
 
 
 -- Which states concentrate the losses of each step? share_of_losses /
@@ -437,7 +437,7 @@ SELECT
     ROUND(share_of_lost_not_delivered / share_of_orders, 2)           AS not_delivered_loss_index
 FROM shares
 WHERE n_placed >= 1000          -- index is unstable for small states
-ORDER BY lost_shipped_to_delivered DESC;
+ORDER BY lost_shipped_to_delivered DESC, customer_state;
 
 
 -- Orders stuck in 'shipped' (carrier date, no delivery date): are they recent

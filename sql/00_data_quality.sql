@@ -259,7 +259,7 @@ SELECT
     COUNT(order_delivered_customer_date)      AS with_customer_date
 FROM orders
 GROUP BY order_status
-ORDER BY n_orders DESC;
+ORDER BY n_orders DESC, order_status;
 
 -- Status that contradicts the timestamps.
 -- @query: status_timestamp_inconsistencies
@@ -297,7 +297,7 @@ LEFT JOIN has_items    i USING (order_id)
 LEFT JOIN has_payments p USING (order_id)
 LEFT JOIN has_reviews  r USING (order_id)
 GROUP BY o.order_status
-ORDER BY orders_without_items DESC;
+ORDER BY orders_without_items DESC, o.order_status;
 
 -- Reviews exist for orders that were never delivered: the satisfaction survey is
 -- not conditional on delivery. This drives the "strict funnel" rule in 01_funnel.sql.
@@ -352,7 +352,7 @@ SELECT check_name,
        n_orders,
        ROUND(n_orders / (SELECT COUNT(*) FROM orders), 4) AS share_of_all_orders
 FROM checks
-ORDER BY n_orders DESC;
+ORDER BY n_orders DESC, check_name;
 
 -- How large are the "carrier before approved" gaps? (most common anomaly)
 -- @query: carrier_before_approved_gap_distribution
@@ -411,7 +411,7 @@ SELECT
        LEFT JOIN category_translation t USING (product_category_name)
       WHERE p.product_category_name IS NOT NULL AND t.product_category_name IS NULL)
         AS categories_missing_translation,
-    (SELECT STRING_AGG(DISTINCT p.product_category_name, ', ')
+    (SELECT STRING_AGG(DISTINCT p.product_category_name, ', ' ORDER BY p.product_category_name)
        FROM products p
        LEFT JOIN category_translation t USING (product_category_name)
       WHERE p.product_category_name IS NOT NULL AND t.product_category_name IS NULL)
