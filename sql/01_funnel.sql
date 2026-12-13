@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 01_funnel.sql -- post-purchase order funnel (total, by customer state, by
---                  top-10 product category)
+--                  top-10 product category) and review score by delivery outcome
 -- =============================================================================
 -- Run with:  python scripts/run_sql.py sql/01_funnel.sql
 -- Output:    results/01_funnel.md
@@ -15,26 +15,45 @@
 --   3. shipped           orders.order_delivered_carrier_date IS NOT NULL
 --                        (order handed to the logistics carrier)
 --   4. delivered         orders.order_delivered_customer_date IS NOT NULL
---   5. review_received   at least one row in order_reviews for the order with
---                        order_reviews.review_answer_timestamp IS NOT NULL
---                        (= the customer answered the satisfaction survey)
+--   5. delivered_on_time order_delivered_customer_date::DATE
+--                            <= order_estimated_delivery_date::DATE
+--                        Compared at DAY grain: the estimate is a date (its time is
+--                        always 00:00:00), so a timestamp comparison would mark an
+--                        order delivered at 14:00 on the promised day as late.
+--
+-- WHY REVIEWS ARE NOT A STAGE (changed in Phase 2)
+--   Phase 1 used "review received" as stage 5, but 95.89% of undelivered orders also
+--   have a review and 4,769 reviews were answered before delivery
+--   (00_data_quality.sql `reviews_for_undelivered_orders`,
+--   `out_of_order_timestamps`): the survey is not sequential to delivery. Reviews
+--   are now an OUTCOME metric, reported by delivery outcome (RESULT 6).
 --
 -- STRICT FUNNEL RULE
 --   An order "reaches" stage k only if it has the events of stages 1..k.
 --   This keeps the funnel monotone. Data-quality checks (00_data_quality.sql,
 --   query `funnel_skips`) show the cost of this rule: 14 orders have a carrier or
---   delivery date without an approval date, 1 order has a delivery date without
---   a carrier date, and 2,843 orders have a review but no delivery (the survey is
---   not conditional on delivery). Those orders stop at their first missing event.
---   The total funnel also reports the non-strict share of orders that have each
---   event, so the effect of the rule is visible.
+--   delivery date without an approval date and 1 order has a delivery date without
+--   a carrier date. Those orders stop at their first missing event. The total
+--   funnel also reports the non-strict share of orders that have each event, so
+--   the effect of the rule is visible.
 --   Event ORDER is not enforced (timestamps out of order are flagged in
 --   00_data_quality.sql but kept): an out-of-order timestamp is evidence that the
 --   event happened with a mis-recorded time, not that it did not happen.
 --
+-- DELIVERY OUTCOME (used for review metrics and in 02b_repeat_drivers.sql)
+--   'not_delivered'  order_delivered_customer_date IS NULL
+--   'on_time'        delivered date <= estimated date (day grain, as stage 5)
+--   'late'           delivered date >  estimated date
+--   days_late = delivered date - estimated date, in days (>= 1 for late orders).
+--   The outcome uses the raw delivery date (not the strict flags), so the 15
+--   orders with a delivery date but a missing earlier event are still classified
+--   by when they were delivered.
+--
 -- MULTIPLE REVIEWS PER ORDER
---   547 orders have 2-3 review rows. Stage 5 is a boolean per order (EXISTS), so
---   an order counts once no matter how many reviews it has.
+--   547 orders have 2-3 review rows (scores disagree in 202). The order-level
+--   score is the score of the LATEST answered review (max review_answer_timestamp,
+--   ties broken by the larger review_id): the customer's most recent opinion.
+--   Orders count once in every review metric.
 --
 -- MULTIPLE CATEGORIES PER ORDER
 --   0.8% of orders with items contain products from 2-3 categories. Each order is
@@ -55,16 +74,24 @@
 --       mid-flow (last approval 2018-09-03, last review creation 2018-08-31).
 --     * 2016-09 .. 2016-12: 329 orders, a ramp-up period with no orders at all in
 --       2016-11 and a much lower delivery rate (83% in 2016-10).
---   2018-08 is KEPT: its delivered share (97.53%) is inside the range of
---   2018-01..2018-07 (97.12%-98.85%, 00_data_quality.sql `monthly_coverage`),
---   so the right-censoring is small.
+--   2018-08 is KEPT, with a caveat corrected in Phase 2: its purchase VOLUME is
+--   incomplete after 2018-08-22 (daily orders fall below 60% of the trailing
+--   28-day mean and never recover; 00_data_quality.sql `daily_volume_tail`).
+--   The orders that are present convert like the rest of 2018 (delivered share
+--   97.53% vs 97.12%-98.85% in 2018-01..07, `monthly_coverage`), so the funnel
+--   RATES are not distorted; monthly VOLUMES for 2018-08 must not be compared.
 --
 -- METRICS
 --   n_<stage>               orders that reached the stage (strict rule)
 --   step_conversion         n_stage / n_previous_stage
 --   cumulative_conversion   n_stage / n_order_placed
 --   delivered_ci95_low/high 95% Wilson score interval of placed -> delivered
---   cum_delivered_vs_*      'below'/'above' when the segment's 95% CI excludes the
+--   on_time_ci95_low/high   95% Wilson score interval of placed -> delivered on time
+--   avg_score               mean order-level review score (1-5) among orders with a
+--                           review; 95% CI = mean +/- 1.96 * sd / sqrt(n)
+--   share_score_1_2         share of reviewed orders whose score is 1 or 2
+--                           (Wilson 95% CI)
+--   cum_*_vs_*              'below'/'above' when the segment's 95% CI excludes the
 --                           benchmark rate (states: all orders in window;
 --                           categories: orders with at least one item). This is a
 --                           screening flag, not a formal test, and it is NOT
@@ -103,13 +130,15 @@ WITH params AS (
     SELECT TIMESTAMP '2017-01-01' AS window_start,
            TIMESTAMP '2018-09-01' AS window_end
 ),
--- Stage 5: one row per order that has at least one answered review.
-reviewed_orders AS (
-    SELECT order_id,
-           MIN(review_answer_timestamp) AS first_review_answer_ts
+-- Order-level review: the latest answered review of each order (outcome metric).
+latest_review AS (
+    SELECT order_id, review_score
     FROM order_reviews
     WHERE review_answer_timestamp IS NOT NULL
-    GROUP BY order_id
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY order_id
+        ORDER BY review_answer_timestamp DESC, review_id DESC
+    ) = 1
 ),
 -- Revenue per (order, category); the category key keeps NULLs distinguishable.
 order_category_revenue AS (
@@ -147,18 +176,33 @@ SELECT
     o.order_approved_at IS NOT NULL                                  AS has_approved,
     o.order_delivered_carrier_date IS NOT NULL                       AS has_shipped,
     o.order_delivered_customer_date IS NOT NULL                      AS has_delivered,
+    has_delivered
+        AND o.order_delivered_customer_date::DATE
+            <= o.order_estimated_delivery_date::DATE                 AS has_on_time,
+    -- delivery outcome (raw delivery date, day grain)
+    CASE
+        WHEN NOT has_delivered THEN 'not_delivered'
+        WHEN has_on_time       THEN 'on_time'
+        ELSE 'late'
+    END                                                              AS delivery_outcome,
+    CASE WHEN has_delivered
+         THEN DATE_DIFF('day', o.order_estimated_delivery_date::DATE,
+                               o.order_delivered_customer_date::DATE)
+    END                                                              AS days_late,
+    -- review outcome (latest answered review)
     r.order_id IS NOT NULL                                           AS has_review,
+    r.review_score,
     -- strict funnel flags
     TRUE                                                             AS reached_placed,
     has_approved                                                     AS reached_approved,
     has_approved AND has_shipped                                     AS reached_shipped,
     has_approved AND has_shipped AND has_delivered                   AS reached_delivered,
-    has_approved AND has_shipped AND has_delivered AND has_review    AS reached_reviewed
+    has_approved AND has_shipped AND has_delivered AND has_on_time   AS reached_on_time
 FROM orders o
 CROSS JOIN params
 JOIN customers c USING (customer_id)          -- 1:1, enforced by the FK/PK asserts
 LEFT JOIN primary_category pc USING (order_id) -- at most 1 row per order (QUALIFY)
-LEFT JOIN reviewed_orders r USING (order_id)   -- at most 1 row per order (GROUP BY)
+LEFT JOIN latest_review r USING (order_id)     -- at most 1 row per order (QUALIFY)
 ;
 
 -- Guard: the view must have exactly one row per order.
@@ -174,7 +218,7 @@ WHERE view_rows <> view_orders OR view_rows <> source_orders;
 -- Guard: the strict flags must be monotone (no stage larger than the previous one).
 -- @assert: funnel_flags_monotone
 SELECT order_id FROM funnel_orders
-WHERE (reached_reviewed  AND NOT reached_delivered)
+WHERE (reached_on_time   AND NOT reached_delivered)
    OR (reached_delivered AND NOT reached_shipped)
    OR (reached_shipped   AND NOT reached_approved);
 
@@ -207,25 +251,27 @@ counts AS (
         COUNT(DISTINCT order_id) FILTER (WHERE reached_approved)     AS n_approved,
         COUNT(DISTINCT order_id) FILTER (WHERE reached_shipped)      AS n_shipped,
         COUNT(DISTINCT order_id) FILTER (WHERE reached_delivered)    AS n_delivered,
-        COUNT(DISTINCT order_id) FILTER (WHERE reached_reviewed)     AS n_reviewed
+        COUNT(DISTINCT order_id) FILTER (WHERE reached_on_time)      AS n_on_time
     FROM segmented
     GROUP BY segment_type, segment
 )
 SELECT
     segment_type,
     segment,
-    n_placed, n_approved, n_shipped, n_delivered, n_reviewed,
+    n_placed, n_approved, n_shipped, n_delivered, n_on_time,
     -- step-by-step
     n_approved  / n_placed                       AS step_placed_to_approved,
     n_shipped   / NULLIF(n_approved, 0)          AS step_approved_to_shipped,
     n_delivered / NULLIF(n_shipped, 0)           AS step_shipped_to_delivered,
-    n_reviewed  / NULLIF(n_delivered, 0)         AS step_delivered_to_reviewed,
+    n_on_time   / NULLIF(n_delivered, 0)         AS step_delivered_to_on_time,
     -- cumulative (from order placed)
     n_shipped   / n_placed                       AS cum_shipped,
     n_delivered / n_placed                       AS cum_delivered,
-    n_reviewed  / n_placed                       AS cum_reviewed,
+    n_on_time   / n_placed                       AS cum_on_time,
     wilson_low (n_delivered, n_placed)           AS delivered_ci95_low,
-    wilson_high(n_delivered, n_placed)           AS delivered_ci95_high
+    wilson_high(n_delivered, n_placed)           AS delivered_ci95_high,
+    wilson_low (n_on_time, n_placed)             AS on_time_ci95_low,
+    wilson_high(n_on_time, n_placed)             AS on_time_ci95_high
 FROM counts;
 
 
@@ -243,7 +289,7 @@ non_strict AS (
         COUNT(*) FILTER (WHERE has_approved)       AS n_approved,
         COUNT(*) FILTER (WHERE has_shipped)        AS n_shipped,
         COUNT(*) FILTER (WHERE has_delivered)      AS n_delivered,
-        COUNT(*) FILTER (WHERE has_review)         AS n_reviewed
+        COUNT(*) FILTER (WHERE has_on_time)        AS n_on_time
     FROM funnel_orders
     WHERE in_window
 ),
@@ -252,7 +298,7 @@ long AS (
     UNION ALL SELECT 2, 'payment_approved',  s.n_approved,  ns.n_approved  FROM s, non_strict ns
     UNION ALL SELECT 3, 'shipped',           s.n_shipped,   ns.n_shipped   FROM s, non_strict ns
     UNION ALL SELECT 4, 'delivered',         s.n_delivered, ns.n_delivered FROM s, non_strict ns
-    UNION ALL SELECT 5, 'review_received',   s.n_reviewed,  ns.n_reviewed  FROM s, non_strict ns
+    UNION ALL SELECT 5, 'delivered_on_time', s.n_on_time,   ns.n_on_time   FROM s, non_strict ns
 )
 SELECT
     stage_number,
@@ -275,7 +321,8 @@ WITH s AS (
     SELECT * FROM funnel_segment_summary WHERE segment_type = 'customer_state'
 ),
 total AS (
-    SELECT cum_delivered AS total_cum_delivered
+    SELECT cum_delivered AS total_cum_delivered,
+           cum_on_time   AS total_cum_on_time
     FROM funnel_segment_summary WHERE segment_type = 'total'
 )
 SELECT
@@ -284,15 +331,20 @@ SELECT
     ROUND(step_placed_to_approved, 4)             AS step_approved,
     ROUND(step_approved_to_shipped, 4)            AS step_shipped,
     ROUND(step_shipped_to_delivered, 4)           AS step_delivered,
-    ROUND(step_delivered_to_reviewed, 4)          AS step_reviewed,
+    ROUND(step_delivered_to_on_time, 4)           AS step_on_time,
     ROUND(cum_delivered, 4)                       AS cum_delivered,
     ROUND(delivered_ci95_low, 4)                  AS cum_delivered_ci_low,
     ROUND(delivered_ci95_high, 4)                 AS cum_delivered_ci_high,
-    ROUND(cum_reviewed, 4)                        AS cum_reviewed,
+    ROUND(cum_on_time, 4)                         AS cum_on_time,
+    ROUND(on_time_ci95_low, 4)                    AS cum_on_time_ci_low,
+    ROUND(on_time_ci95_high, 4)                   AS cum_on_time_ci_high,
     -- does the 95% CI exclude the overall rate?
     CASE WHEN delivered_ci95_high < total_cum_delivered THEN 'below total'
          WHEN delivered_ci95_low  > total_cum_delivered THEN 'above total'
-         ELSE 'not distinguishable' END           AS cum_delivered_vs_total
+         ELSE 'not distinguishable' END           AS cum_delivered_vs_total,
+    CASE WHEN on_time_ci95_high < total_cum_on_time THEN 'below total'
+         WHEN on_time_ci95_low  > total_cum_on_time THEN 'above total'
+         ELSE 'not distinguishable' END           AS cum_on_time_vs_total
 FROM s CROSS JOIN total
 ORDER BY n_placed DESC, customer_state;
 
@@ -315,7 +367,8 @@ ranked AS (
 -- (mostly 'unavailable'/'canceled', never shipped) have no category, so including
 -- them in the benchmark would make every category look better than average.
 benchmark AS (
-    SELECT cum_delivered AS total_cum_delivered
+    SELECT cum_delivered AS total_cum_delivered,
+           cum_on_time   AS total_cum_on_time
     FROM funnel_segment_summary WHERE segment_type = 'total_with_items'
 )
 SELECT
@@ -325,14 +378,19 @@ SELECT
     ROUND(step_placed_to_approved, 4)             AS step_approved,
     ROUND(step_approved_to_shipped, 4)            AS step_shipped,
     ROUND(step_shipped_to_delivered, 4)           AS step_delivered,
-    ROUND(step_delivered_to_reviewed, 4)          AS step_reviewed,
+    ROUND(step_delivered_to_on_time, 4)           AS step_on_time,
     ROUND(cum_delivered, 4)                       AS cum_delivered,
     ROUND(delivered_ci95_low, 4)                  AS cum_delivered_ci_low,
     ROUND(delivered_ci95_high, 4)                 AS cum_delivered_ci_high,
-    ROUND(cum_reviewed, 4)                        AS cum_reviewed,
+    ROUND(cum_on_time, 4)                         AS cum_on_time,
+    ROUND(on_time_ci95_low, 4)                    AS cum_on_time_ci_low,
+    ROUND(on_time_ci95_high, 4)                   AS cum_on_time_ci_high,
     CASE WHEN delivered_ci95_high < total_cum_delivered THEN 'below benchmark'
          WHEN delivered_ci95_low  > total_cum_delivered THEN 'above benchmark'
-         ELSE 'not distinguishable' END           AS cum_delivered_vs_orders_with_items
+         ELSE 'not distinguishable' END           AS cum_delivered_vs_orders_with_items,
+    CASE WHEN on_time_ci95_high < total_cum_on_time THEN 'below benchmark'
+         WHEN on_time_ci95_low  > total_cum_on_time THEN 'above benchmark'
+         ELSE 'not distinguishable' END           AS cum_on_time_vs_orders_with_items
 FROM ranked CROSS JOIN benchmark
 WHERE volume_rank <= 10
 ORDER BY volume_rank;
@@ -345,9 +403,9 @@ SELECT
     ROUND(step_placed_to_approved, 4)    AS step_approved,
     ROUND(step_approved_to_shipped, 4)   AS step_shipped,
     ROUND(step_shipped_to_delivered, 4)  AS step_delivered,
-    ROUND(step_delivered_to_reviewed, 4) AS step_reviewed,
+    ROUND(step_delivered_to_on_time, 4)  AS step_on_time,
     ROUND(cum_delivered, 4)              AS cum_delivered,
-    ROUND(cum_reviewed, 4)               AS cum_reviewed
+    ROUND(cum_on_time, 4)                AS cum_on_time
 FROM funnel_segment_summary
 WHERE segment_type IN ('total', 'total_with_items')
 ORDER BY segment_type;
@@ -388,10 +446,10 @@ WITH stopped AS (
             WHEN NOT reached_approved  THEN '1 placed -> not approved'
             WHEN NOT reached_shipped   THEN '2 approved -> not shipped'
             WHEN NOT reached_delivered THEN '3 shipped -> not delivered'
-            WHEN NOT reached_reviewed  THEN '4 delivered -> no review'
+            WHEN NOT reached_on_time   THEN '4 delivered -> late'
         END AS stopped_after
     FROM funnel_orders
-    WHERE in_window AND NOT reached_reviewed
+    WHERE in_window AND NOT reached_on_time
 )
 SELECT
     stopped_after,
@@ -484,7 +542,7 @@ SELECT
     ROUND(AVG(reached_approved::INT),  4)                     AS cum_approved,
     ROUND(AVG(reached_shipped::INT),   4)                     AS cum_shipped,
     ROUND(AVG(reached_delivered::INT), 4)                     AS cum_delivered,
-    ROUND(AVG(reached_reviewed::INT),  4)                     AS cum_reviewed
+    ROUND(AVG(reached_on_time::INT),   4)                     AS cum_on_time
 FROM scenarios
 GROUP BY scenario
 ORDER BY scenario;
@@ -499,8 +557,94 @@ SELECT
     ROUND(AVG(reached_approved::INT),  4)      AS cum_approved,
     ROUND(AVG(reached_shipped::INT),   4)      AS cum_shipped,
     ROUND(AVG(reached_delivered::INT), 4)      AS cum_delivered,
-    ROUND(AVG(reached_reviewed::INT),  4)      AS cum_reviewed
+    ROUND(AVG(reached_on_time::INT),   4)      AS cum_on_time
 FROM funnel_orders
 WHERE purchase_month < DATE '2017-03-01' OR purchase_month >= DATE '2018-06-01'
 GROUP BY purchase_month, in_window
 ORDER BY purchase_month;
+
+
+-- -----------------------------------------------------------------------------
+-- RESULT 6 -- reviews as an OUTCOME of the delivery experience (analysis window)
+-- -----------------------------------------------------------------------------
+
+-- On-time share by purchase month (context: lateness is not constant over time).
+-- @query: on_time_by_month
+SELECT
+    purchase_month,
+    COUNT(*) FILTER (WHERE has_delivered)                               AS n_delivered,
+    ROUND(AVG(has_on_time::INT) FILTER (WHERE has_delivered), 4)        AS on_time_share_of_delivered
+FROM funnel_orders
+WHERE in_window
+GROUP BY purchase_month
+ORDER BY purchase_month;
+
+-- Review score by delivery outcome.
+-- @query: review_by_delivery_outcome
+WITH reviewed AS (
+    SELECT delivery_outcome, review_score
+    FROM funnel_orders
+    WHERE in_window
+),
+agg AS (
+    SELECT
+        delivery_outcome,
+        COUNT(*)                                       AS n_orders,
+        COUNT(review_score)                            AS n_reviewed,
+        AVG(review_score)                              AS avg_score,
+        STDDEV_SAMP(review_score)                      AS sd_score,
+        COUNT(*) FILTER (WHERE review_score <= 2)      AS n_score_1_2
+    FROM reviewed
+    GROUP BY delivery_outcome
+)
+SELECT
+    delivery_outcome,
+    n_orders,
+    n_reviewed,
+    ROUND(avg_score, 3)                                            AS avg_score,
+    ROUND(avg_score - 1.96 * sd_score / SQRT(n_reviewed), 3)       AS avg_score_ci_low,
+    ROUND(avg_score + 1.96 * sd_score / SQRT(n_reviewed), 3)       AS avg_score_ci_high,
+    ROUND(n_score_1_2 / n_reviewed, 4)                             AS share_score_1_2,
+    ROUND(wilson_low (n_score_1_2, n_reviewed), 4)                 AS share_1_2_ci_low,
+    ROUND(wilson_high(n_score_1_2, n_reviewed), 4)                 AS share_1_2_ci_high
+FROM agg
+ORDER BY CASE delivery_outcome WHEN 'on_time' THEN 1 WHEN 'late' THEN 2 ELSE 3 END;
+
+-- Review score by how many days late the delivery was.
+-- @query: review_by_days_late
+WITH bucketed AS (
+    SELECT
+        CASE
+            WHEN delivery_outcome = 'not_delivered' THEN '5 not delivered'
+            WHEN days_late <= 0                     THEN '1 on time (<= 0 days)'
+            WHEN days_late BETWEEN 1 AND 3          THEN '2 late 1-3 days'
+            WHEN days_late BETWEEN 4 AND 7          THEN '3 late 4-7 days'
+            ELSE                                         '4 late 8+ days'
+        END AS delay_bucket,
+        review_score
+    FROM funnel_orders
+    WHERE in_window
+),
+agg AS (
+    SELECT
+        delay_bucket,
+        COUNT(*)                                       AS n_orders,
+        COUNT(review_score)                            AS n_reviewed,
+        AVG(review_score)                              AS avg_score,
+        STDDEV_SAMP(review_score)                      AS sd_score,
+        COUNT(*) FILTER (WHERE review_score <= 2)      AS n_score_1_2
+    FROM bucketed
+    GROUP BY delay_bucket
+)
+SELECT
+    delay_bucket,
+    n_orders,
+    n_reviewed,
+    ROUND(avg_score, 3)                                            AS avg_score,
+    ROUND(avg_score - 1.96 * sd_score / SQRT(n_reviewed), 3)       AS avg_score_ci_low,
+    ROUND(avg_score + 1.96 * sd_score / SQRT(n_reviewed), 3)       AS avg_score_ci_high,
+    ROUND(n_score_1_2 / n_reviewed, 4)                             AS share_score_1_2,
+    ROUND(wilson_low (n_score_1_2, n_reviewed), 4)                 AS share_1_2_ci_low,
+    ROUND(wilson_high(n_score_1_2, n_reviewed), 4)                 AS share_1_2_ci_high
+FROM agg
+ORDER BY delay_bucket;
