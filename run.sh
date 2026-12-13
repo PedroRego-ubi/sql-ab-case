@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Reproduce Phase 1 from scratch: download -> load -> data-quality checks -> funnel.
+# Reproduce everything from scratch: download -> load -> data-quality checks ->
+# funnel -> cohorts -> repeat drivers -> figure.
 #
 #   ./run.sh              # reuse data/raw/ CSVs if present, rebuild olist.duckdb
 #   ./run.sh --redownload # also delete data/raw/ and download again from Kaggle
@@ -18,18 +19,28 @@ if [[ "${1:-}" == "--redownload" ]]; then
   rm -rf "$RAW_DIR"
 fi
 
-echo "== 1/4 download =="
+echo "== 1/7 download =="
 KAGGLE="$PYTHON -m kaggle" bash scripts/download_data.sh "$RAW_DIR"
 
-echo "== 2/4 load (fresh database) =="
+echo "== 2/7 load (fresh database) =="
 rm -f "$DB" "$DB.wal"
 "$PYTHON" scripts/load_data.py --raw-dir "$RAW_DIR" --db "$DB"
 
-echo "== 3/4 data-quality checks =="
+echo "== 3/7 data-quality checks =="
 "$PYTHON" scripts/run_sql.py sql/00_data_quality.sql --db "$DB" > /dev/null
 
-echo "== 4/4 funnel =="
+echo "== 4/7 funnel =="
 "$PYTHON" scripts/run_sql.py sql/01_funnel.sql --db "$DB" > /dev/null
 
+# 02 and 02b reuse views/macros created by 01 (and 02b uses 02): keep this order.
+echo "== 5/7 cohorts =="
+"$PYTHON" scripts/run_sql.py sql/02_cohorts.sql --db "$DB" > /dev/null
+
+echo "== 6/7 repeat drivers + Phase 3 baseline =="
+"$PYTHON" scripts/run_sql.py sql/02b_repeat_drivers.sql --db "$DB" > /dev/null
+
+echo "== 7/7 figure =="
+"$PYTHON" scripts/plot_repeat_by_experience.py --db "$DB"
+
 echo
-echo "[run] done. Results: results/00_data_quality.md, results/01_funnel.md"
+echo "[run] done. Results in results/*.md and results/figures/"
