@@ -203,7 +203,10 @@ SELECT
     QUANTILE_CONT(promised_days, 0.25)              AS promised_p25_days,
     QUANTILE_CONT(promised_days, 0.50)              AS promised_median_days,
     QUANTILE_CONT(promised_days, 0.75)              AS promised_p75_days,
-    QUANTILE_CONT(actual_days, 0.50)                AS actual_median_days_delivered_orders
+    QUANTILE_CONT(actual_days, 0.50)                AS actual_median_days_delivered_orders,
+    -- how many times the typical delivery fits in the typical promise (Phase 4 summary)
+    ROUND(QUANTILE_CONT(promised_days, 0.50)
+          / QUANTILE_CONT(actual_days, 0.50), 2)    AS promised_to_actual_median_ratio
 FROM lead;
 
 -- @query: promise_cost_by_buffer
