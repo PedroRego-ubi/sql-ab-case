@@ -155,3 +155,10 @@ aggregating first would multiply rows.
 | view `customer_cohort` | `sql/02_cohorts.sql` | one row per `customer_unique_id` with a valid order | Cohort month, first order, second purchase, 30/60/90-day eligibility and repeat flags. |
 | view `first_purchase_experience` | `sql/02b_repeat_drivers.sql` | one row per 90-day-eligible customer | Attributes of the first order (delivery outcome, review, state, category, freight share quartile) and `repeat_90`. |
 | view `repeat90_by_factor` | `sql/02b_repeat_drivers.sql` | one row per (factor, level) | 90-day repeat rate with Wilson CI and ratio to the overall rate. |
+| macro `norm_cdf` | `sql/03a_design_inputs.sql` | -- | Standard normal CDF (Zelen & Severo approximation, error < 7.5e-8; checked by an assert). |
+| view `buffer_counterfactual` | `sql/03a_design_inputs.sql` | one row per buffer B = 1..7 | Late orders recovered, on-time share and expected primary metric under a B-day promise buffer. |
+| view `weekly_volume` | `sql/03a_design_inputs.sql` | one row per week, 2018-01-01 .. 2018-08-19 | Orders, customers and delivered reviewed orders per purchase week. |
+| view `design_effect` | `sql/03a_design_inputs.sql` | one row | Cluster-robust vs naive variance of the primary metric (customers as clusters). |
+| macro `ab_bucket` | `sql/03_ab_test.sql` | -- | Deterministic arm: md5(salt:customer_unique_id), first 8 hex digits, mod 2. |
+| view `ab_orders` | `sql/03_ab_test.sql` | one row per order in the window | Arm (registered salt) and outcome flags for the A/B analysis. |
+| view `ab_metrics_by_arm` | `sql/03_ab_test.sql` | one row per (metric, arm) | Primary, secondary, guardrail and exploratory metrics by arm. |
