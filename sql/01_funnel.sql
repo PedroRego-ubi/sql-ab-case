@@ -55,8 +55,9 @@
 --       mid-flow (last approval 2018-09-03, last review creation 2018-08-31).
 --     * 2016-09 .. 2016-12: 329 orders, a ramp-up period with no orders at all in
 --       2016-11 and a much lower delivery rate (83% in 2016-10).
---   2018-08 is KEPT: its delivered share (97.5%) is inside the range of the
---   previous months (97.1%-98.9%), so the right-censoring is small.
+--   2018-08 is KEPT: its delivered share (97.53%) is inside the range of
+--   2018-01..2018-07 (97.12%-98.85%, 00_data_quality.sql `monthly_coverage`),
+--   so the right-censoring is small.
 --
 -- METRICS
 --   n_<stage>               orders that reached the stage (strict rule)
