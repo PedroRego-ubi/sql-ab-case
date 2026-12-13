@@ -1,4 +1,6 @@
+# Pinned versions used to produce every output in results/ (Python 3.12).
 duckdb==2.0.1
 matplotlib==3.11.2
+numpy==2.5.5      # used directly by scripts/power_simulation.py
 kaggle==2.2.5
-six>=1.16   # kaggle 2.2.5 imports six but does not declare it as a dependency
+six==1.17.0       # kaggle 2.2.5 imports six but does not declare it as a dependency
