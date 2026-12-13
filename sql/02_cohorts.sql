@@ -434,3 +434,37 @@ SELECT
 FROM customer_cohort
 WHERE in_cohort_window
   AND second_purchase_date <= cutoff_date;
+
+-- Why "~3% repeat" and 1.3% are both right: the share shrinks as each rule of
+-- this file is applied. Rows are cumulative (each adds one rule to the previous).
+-- @query: repeat_definition_reconciliation
+WITH all_orders AS (
+    SELECT c.customer_unique_id, COUNT(*) AS n_orders
+    FROM orders o JOIN customers c USING (customer_id)
+    GROUP BY 1
+),
+steps AS (
+    SELECT 1 AS step, 'customers with >= 2 orders, any status, all data' AS definition,
+           COUNT(*) FILTER (WHERE n_orders >= 2) AS n_repeat, COUNT(*) AS n_customers
+    FROM all_orders
+    UNION ALL
+    SELECT 2, '+ valid orders only',
+           COUNT(*) FILTER (WHERE n_valid_orders_all_data >= 2), COUNT(*)
+    FROM customer_cohort
+    UNION ALL
+    SELECT 3, '+ same-day orders = one purchase (>= 2 purchase days)',
+           COUNT(*) FILTER (WHERE n_purchase_days_all_data >= 2), COUNT(*)
+    FROM customer_cohort
+    UNION ALL
+    SELECT 4, '+ first purchase in 2017-01..2018-08, repeat on or before cutoff',
+           COUNT(*) FILTER (WHERE second_purchase_date <= cutoff_date), COUNT(*)
+    FROM customer_cohort WHERE in_cohort_window
+    UNION ALL
+    SELECT 5, '+ repeat within 90 days, customers observable for 90 days',
+           COUNT(*) FILTER (WHERE repeat_90), COUNT(*)
+    FROM customer_cohort WHERE in_cohort_window AND eligible_90
+)
+SELECT step, definition, n_repeat, n_customers,
+       ROUND(n_repeat / n_customers, 4) AS repeat_share
+FROM steps
+ORDER BY step;
